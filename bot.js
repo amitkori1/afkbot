@@ -1,0 +1,78 @@
+const mineflayer = require('mineflayer')
+
+const env = process.env
+const config = {
+  host: '3bgm.aternos.me',
+  port: 21844,
+  username: env.BOT_USERNAME || 'AFKBot',
+  auth: env.AUTH || 'offline',          // 'offline' or 'microsoft'
+  version: env.MC_VERSION || false,     // false = auto-detect
+  password: env.BOT_PASSWORD || '',     // only for AuthMe-style /login plugins
+  interval: Math.max(5, Number(env.MOVE_INTERVAL || 20)) * 1000
+}
+
+
+const log = (msg) => console.log(`[${new Date().toISOString()}] ${msg}`)
+let retryDelay = 10000
+
+function start () {
+  log(`Connecting to ${config.host}:${config.port} as ${config.username}`)
+  let moveTimer = null
+  let spawned = false
+  let stableTimer = null
+  const pending = new Set()
+
+  const later = (fn, ms) => {
+    const t = setTimeout(() => { pending.delete(t); fn() }, ms)
+    pending.add(t)
+  }
+
+  const bot = mineflayer.createBot({
+    host: config.host,
+    port: config.port,
+    username: config.username,
+    auth: config.auth,
+    version: config.version,
+    viewDistance: 'tiny',               // keeps memory use low
+    profilesFolder: env.AUTH_CACHE || './auth-cache'
+  })
+
+  // Small random actions, so the bot stays roughly where it is
+  function act () {
+    const actions = ['forward', 'back', 'left', 'right', 'jump', 'sneak']
+    const action = actions[Math.floor(Math.random() * actions.length)]
+    bot.setControlState(action, true)
+    later(() => bot.setControlState(action, false), 400)
+    bot.look(Math.random() * Math.PI * 2, 0).catch(() => {})
+    bot.swingArm()
+  }
+
+  // 'spawn' also fires after respawns and world changes, so set up only once
+  bot.on('spawn', () => {
+    if (spawned) return
+    spawned = true
+    log('Joined the server')
+    if (config.password) {
+      later(() => bot.chat(`/register ${config.password} ${config.password}`), 2000)
+      later(() => bot.chat(`/login ${config.password}`), 4000)
+    }
+    moveTimer = setInterval(act, config.interval)
+    stableTimer = setTimeout(() => { retryDelay = 10000 }, 60000)
+  })
+
+  bot.on('death', () => log('Bot died, respawning'))
+  bot.on('kicked', (reason) => log(`Kicked: ${JSON.stringify(reason)}`))
+  bot.on('error', (err) => log(`Error: ${err.message}`))
+
+  bot.once('end', (reason) => {
+    clearInterval(moveTimer)
+    clearTimeout(stableTimer)
+    pending.forEach(clearTimeout)
+    log(`Disconnected (${reason}). Reconnecting in ${retryDelay / 1000}s`)
+    setTimeout(start, retryDelay)
+    retryDelay = Math.min(retryDelay * 2, 300000)
+  })
+}
+
+process.on('SIGTERM', () => process.exit(0))
+start()
