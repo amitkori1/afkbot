@@ -6,7 +6,7 @@ const config = {
   port: 21844,
   username: env.BOT_USERNAME || 'AFKBot',
   auth: env.AUTH || 'offline',          // 'offline' or 'microsoft'
-  version: env.MC_VERSION || false,     // false = auto-detect
+  version: env.MC_VERSION || 1.21.11(133),     // false = auto-detect
   password: env.BOT_PASSWORD || '',     // only for AuthMe-style /login plugins
   interval: Math.max(5, Number(env.MOVE_INTERVAL || 20)) * 1000
 }
