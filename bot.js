@@ -62,16 +62,25 @@ function start () {
 
   bot.on('death', () => log('Bot died, respawning'))
   bot.on('kicked', (reason) => log(`Kicked: ${JSON.stringify(reason)}`))
-  bot.on('error', (err) => log(`Error: ${err.message}`))
-
-  bot.once('end', (reason) => {
+  // A failed version check never fires 'end', so errors before joining retry too
+  let done = false
+  function reconnect (reason) {
+    if (done) return
+    done = true
     clearInterval(moveTimer)
     clearTimeout(stableTimer)
     pending.forEach(clearTimeout)
     log(`Disconnected (${reason}). Reconnecting in ${retryDelay / 1000}s`)
     setTimeout(start, retryDelay)
     retryDelay = Math.min(retryDelay * 2, 300000)
+    bot._client.end()
+  }
+
+  bot.on('error', (err) => {
+    log(`Error: ${err.message}`)
+    if (!spawned) reconnect('could not join, is the server online?')
   })
+  bot.once('end', reconnect)
 }
 
 process.on('SIGTERM', () => process.exit(0))
