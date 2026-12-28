@@ -1,4 +1,5 @@
 const mineflayer = require('mineflayer')
+const http = require('node:http')
 
 const env = process.env
 const config = {
@@ -14,8 +15,34 @@ const config = {
 
 const log = (msg) => console.log(`[${new Date().toISOString()}] ${msg}`)
 let retryDelay = 10000
+let connectionStatus = 'starting'
+
+const healthServer = http.createServer((req, res) => {
+  if ((req.method !== 'GET' && req.method !== 'HEAD') ||
+      (req.url !== '/' && req.url !== '/health')) {
+    res.writeHead(404)
+    res.end()
+    return
+  }
+
+  const body = JSON.stringify({ status: 'ok', bot: connectionStatus })
+  res.writeHead(200, {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(body)
+  })
+  res.end(req.method === 'HEAD' ? undefined : body)
+})
+
+healthServer.on('error', (err) => {
+  log(`HTTP server error: ${err.message}`)
+  process.exit(1)
+})
+healthServer.listen(Number(env.PORT) || 10000, '0.0.0.0', () => {
+  log(`HTTP health server listening on port ${healthServer.address().port}`)
+})
 
 function start () {
+  connectionStatus = 'connecting'
   log(`Connecting to ${config.host}:${config.port} as ${config.username}`)
   let moveTimer = null
   let spawned = false
@@ -51,6 +78,7 @@ function start () {
   bot.on('spawn', () => {
     if (spawned) return
     spawned = true
+    connectionStatus = 'connected'
     log('Joined the server')
     if (config.password) {
       later(() => bot.chat(`/register ${config.password} ${config.password}`), 2000)
@@ -70,6 +98,7 @@ function start () {
     clearInterval(moveTimer)
     clearTimeout(stableTimer)
     pending.forEach(clearTimeout)
+    connectionStatus = 'reconnecting'
     log(`Disconnected (${reason}). Reconnecting in ${retryDelay / 1000}s`)
     setTimeout(start, retryDelay)
     retryDelay = Math.min(retryDelay * 2, 300000)
