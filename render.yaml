@@ -1,0 +1,7 @@
+services:
+  - type: worker
+    name: afkbot
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
